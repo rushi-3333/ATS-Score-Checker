@@ -1,4 +1,6 @@
-# 🚀 ATS Score Checker
+# ATS Score Checker
+
+**[Interactive sample](https://rushi-3333.github.io/Rushi-Protfolio/demos/ats/)** · Compare a sample résumé with a role using local keyword matching. This preview is a transparent practice exercise. The full PDF analysis requires the FastAPI service and a server-side Google API key.
 
 An AI-powered Resume ATS (Applicant Tracking System) Score Checker built using **RAG (Retrieval-Augmented Generation)** architecture.
 
@@ -295,3 +297,8 @@ For major changes, please open an issue first.
 ---
 
 ⭐ If you found this project useful, consider giving it a star.
+
+
+### Running the UI and API on different hosts
+
+Set `VITE_API_URL` on the frontend to the HTTPS API origin before building. Set `FRONTEND_ORIGINS` on the API to the comma-separated list of frontend origins. Keep `GOOGLE_API_KEY` on the server. Use `GET /health` for process health. PDF uploads are limited to 10 MB.
