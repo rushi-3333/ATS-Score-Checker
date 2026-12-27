@@ -1,6 +1,6 @@
 // Update with your personal details
 export const SITE = {
-  authorName: "Your Name",
+  authorName: "Rushi Manala",
   title: "Resume ATS Score Checker",
   subtitle:
     "Upload your resume PDF and see how well it matches what recruiters and Applicant Tracking Systems look for. Get a clear score and practical tips to improve your chances.",
