@@ -4,7 +4,7 @@ import ScoreCard from "./components/ScoreCard";
 import ResumeTips from "./components/ResumeTips";
 import { SITE } from "./config/site";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const API_URL = import.meta.env.VITE_API_URL || "";
 
 function App() {
   const [loading, setLoading] = useState(false);
@@ -13,6 +13,10 @@ function App() {
   const [fileName, setFileName] = useState("");
 
   const handleUpload = async (file) => {
+    if (file.size > 4 * 1024 * 1024) {
+      setError("Select a PDF up to 4 MB.");
+      return;
+    }
     setLoading(true);
     setError("");
     setResult(null);
@@ -52,6 +56,7 @@ function App() {
       </header>
 
       <main className="main">
+        <p>Upload a text PDF up to 4 MB. Gemini processes its contents. Remove private information first.</p>
         <UploadResume onUpload={handleUpload} loading={loading} />
 
         {error && <div className="error-banner">{error}</div>}

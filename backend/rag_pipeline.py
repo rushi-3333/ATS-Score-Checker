@@ -11,7 +11,7 @@ from pypdf import PdfReader
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_google_genai import GoogleGenerativeAIEmbeddings, ChatGoogleGenerativeAI
+from gemini import Embeddings, Generator
 
 from prompts import (
     ATS_KNOWLEDGE_BASE,
@@ -21,13 +21,11 @@ from prompts import (
 
 load_dotenv(Path(__file__).parent / ".env")
 
-VECTORSTORE_PATH = Path(__file__).parent / "vectorstore"
-UPLOADS_PATH = Path(__file__).parent / "uploads"
 COLLECTION_NAME = "resume_chunks"
 CHUNK_SIZE = 500
 CHUNK_OVERLAP = 50
-EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "models/gemini-embedding-001")
-LLM_MODEL = os.getenv("GEMINI_LLM_MODEL", "gemini-2.5-flash-lite")
+EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-2")
+LLM_MODEL = os.getenv("GEMINI_LLM_MODEL", "gemini-3.5-flash-lite")
 
 
 class RAGPipeline:
@@ -38,22 +36,14 @@ class RAGPipeline:
                 "GOOGLE_API_KEY is missing. Copy .env.example to .env and add your Gemini API key."
             )
 
-        self.embeddings = GoogleGenerativeAIEmbeddings(
-            model=EMBEDDING_MODEL,
-            google_api_key=api_key,
-        )
-        self.llm = ChatGoogleGenerativeAI(
-            model=LLM_MODEL,
-            google_api_key=api_key,
-            temperature=0.2,
-        )
+        self.embeddings = Embeddings(EMBEDDING_MODEL)
+        self.llm = Generator(LLM_MODEL)
         self.text_splitter = RecursiveCharacterTextSplitter(
             chunk_size=CHUNK_SIZE,
             chunk_overlap=CHUNK_OVERLAP,
             separators=["\n\n", "\n", ". ", " ", ""],
         )
-        VECTORSTORE_PATH.mkdir(parents=True, exist_ok=True)
-        self.qdrant = QdrantClient(path=str(VECTORSTORE_PATH))
+        self.qdrant = QdrantClient(":memory:")
         self._ats_vector = self.embeddings.embed_query(ATS_KNOWLEDGE_BASE)
 
     def extract_text_from_pdf(self, file_path: str) -> str:
@@ -191,7 +181,7 @@ class RAGPipeline:
                 if "429" not in error_text and "quota" not in error_text.lower():
                     raise
                 if attempt < max_retries - 1:
-                    time.sleep(35 * (attempt + 1))
+                    time.sleep(2 ** attempt)
                     continue
                 raise ValueError(
                     "Gemini API quota exceeded. Wait 1–2 minutes and try again. "
@@ -214,18 +204,21 @@ class RAGPipeline:
             raise ValueError("LLM did not return valid JSON. Try again.")
 
     def run_pipeline(self, file_path: str) -> dict:
-        session_id = str(uuid.uuid4())[:8]
+        session_id = uuid.uuid4().hex
         resume_text = self.extract_text_from_pdf(file_path)
         chunks = self.chunk_text(resume_text)
         collection = self.embed_and_store(chunks, session_id)
-        similarity_scores = self.compute_ats_similarity_scores(resume_text)
-        retrieved_context, retrieval_hits = self.build_retrieved_context(collection)
-        analysis = self.analyze_with_llm(resume_text, retrieved_context, similarity_scores)
-
-        return {
-            "session_id": session_id,
-            "chunks_processed": len(chunks),
-            "similarity_scores": similarity_scores,
-            "retrieval_count": len(retrieval_hits),
-            **analysis,
-        }
+        try:
+            similarity_scores = self.compute_ats_similarity_scores(resume_text)
+            retrieved_context, retrieval_hits = self.build_retrieved_context(collection)
+            analysis = self.analyze_with_llm(resume_text, retrieved_context, similarity_scores)
+    
+            return {
+                "session_id": session_id,
+                "chunks_processed": len(chunks),
+                "similarity_scores": similarity_scores,
+                "retrieval_count": len(retrieval_hits),
+                **analysis,
+            }
+        finally:
+            self.qdrant.delete_collection(collection)
