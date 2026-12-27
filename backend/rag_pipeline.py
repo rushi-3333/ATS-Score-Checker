@@ -8,8 +8,6 @@ from pathlib import Path
 import numpy as np
 from dotenv import load_dotenv
 from pypdf import PdfReader
-from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from gemini import Embeddings, Generator
 
@@ -21,7 +19,6 @@ from prompts import (
 
 load_dotenv(Path(__file__).parent / ".env")
 
-COLLECTION_NAME = "resume_chunks"
 CHUNK_SIZE = 500
 CHUNK_OVERLAP = 50
 EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-2")
@@ -43,7 +40,6 @@ class RAGPipeline:
             chunk_overlap=CHUNK_OVERLAP,
             separators=["\n\n", "\n", ". ", " ", ""],
         )
-        self.qdrant = QdrantClient(":memory:")
         self._ats_vector = self.embeddings.embed_query(ATS_KNOWLEDGE_BASE)
 
     def extract_text_from_pdf(self, file_path: str) -> str:
@@ -61,61 +57,29 @@ class RAGPipeline:
     def chunk_text(self, text: str) -> list[str]:
         return self.text_splitter.split_text(text)
 
-    def _ensure_collection(self, vector_size: int, session_id: str):
-        collection = f"{COLLECTION_NAME}_{session_id}"
-        if not self.qdrant.collection_exists(collection):
-            self.qdrant.create_collection(
-                collection_name=collection,
-                vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
-            )
-        return collection
+    def store_vectors(self, chunks, vectors, session_id):
+        matrix = np.asarray(vectors, dtype=np.float32)
+        if matrix.ndim != 2 or len(chunks) != len(matrix) or not chunks:
+            raise ValueError("Invalid document embeddings")
+        norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+        return [chunks, matrix / np.maximum(norms, 1e-12)]
 
-    def embed_and_store(self, chunks: list[str], session_id: str) -> str:
-        vectors = self.embeddings.embed_documents(chunks)
-        if not vectors:
-            raise ValueError("Failed to generate embeddings.")
+    def embed_and_store(self, chunks, session_id):
+        return self.store_vectors(chunks, self.embeddings.embed_documents(chunks), session_id)
 
-        vector_size = len(vectors[0])
-        collection = self._ensure_collection(vector_size, session_id)
-
-        points = [
-            PointStruct(
-                id=str(uuid.uuid4()),
-                vector=vector,
-                payload={"text": chunk, "index": idx},
-            )
-            for idx, (chunk, vector) in enumerate(zip(chunks, vectors))
-        ]
-
-        self.qdrant.upsert(collection_name=collection, points=points)
-        return collection
-
-    def embed_query(self, query: str) -> list[float]:
+    def embed_query(self, query):
         return self.embeddings.embed_query(query)
 
-    def cosine_similarity(self, vec_a: list[float], vec_b: list[float]) -> float:
-        a = np.array(vec_a, dtype=np.float64)
-        b = np.array(vec_b, dtype=np.float64)
-        norm_a = np.linalg.norm(a)
-        norm_b = np.linalg.norm(b)
-        if norm_a == 0 or norm_b == 0:
-            return 0.0
-        return float(np.dot(a, b) / (norm_a * norm_b))
+    @staticmethod
+    def cosine_similarity(vec_a, vec_b):
+        return float(np.dot(vec_a, vec_b) / max(np.linalg.norm(vec_a) * np.linalg.norm(vec_b), 1e-12))
 
-    def retrieve(self, collection: str, query: str, top_k: int = 3) -> list[dict]:
-        query_vector = self.embed_query(query)
-        results = self.qdrant.query_points(
-            collection_name=collection,
-            query=query_vector,
-            limit=top_k,
-        )
-        return [
-            {
-                "text": point.payload["text"],
-                "score": point.score,
-            }
-            for point in results.points
-        ]
+    def retrieve(self, collection, query, top_k=4):
+        chunks, matrix = collection
+        vector = np.asarray(self.embed_query(query), dtype=np.float32)
+        scores = matrix @ (vector / max(np.linalg.norm(vector), 1e-12))
+        return [{"text": chunks[idx], "index": int(idx), "score": float(scores[idx])}
+                for idx in np.argsort(-scores)[:top_k]]
 
     def compute_ats_similarity_scores(self, resume_text: str) -> dict[str, float]:
         resume_vector = self.embed_query(resume_text[:8000])
@@ -135,7 +99,7 @@ class RAGPipeline:
 
         return scores
 
-    def build_retrieved_context(self, collection: str) -> tuple[str, list[dict]]:
+    def build_retrieved_context(self, collection: list) -> tuple[str, list[dict]]:
         all_results = []
         seen_texts = set()
 
@@ -221,4 +185,4 @@ class RAGPipeline:
                 **analysis,
             }
         finally:
-            self.qdrant.delete_collection(collection)
+            collection.clear()
