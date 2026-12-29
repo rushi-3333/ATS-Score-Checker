@@ -13,6 +13,10 @@ function App() {
   const [fileName, setFileName] = useState("");
 
   const handleUpload = async (file) => {
+    if (!/\.pdf$/i.test(file.name) || !file.size) {
+      setError("Choose a non-empty PDF with selectable text.");
+      return;
+    }
     if (file.size > 4 * 1024 * 1024) {
       setError("Select a PDF up to 4 MB.");
       return;
@@ -59,7 +63,7 @@ function App() {
         <p>Upload a text PDF up to 4 MB. Gemini processes its contents. Remove private information first.</p>
         <UploadResume onUpload={handleUpload} loading={loading} />
 
-        {error && <div className="error-banner">{error}</div>}
+        {error && <div role="alert" className="error-banner">{error}</div>}
 
         {loading && (
           <div className="loading-card">
@@ -72,7 +76,13 @@ function App() {
         {!result && !loading && <ResumeTips title="Tips for a Stronger Resume" />}
 
         {result && !loading && (
-          <ScoreCard result={result} fileName={fileName} />
+          <>
+            <div className="report-actions">
+              <button type="button" onClick={() => window.print()}>Print or save PDF</button>
+              <button type="button" onClick={() => { setResult(null); setFileName(""); setError(""); document.querySelector(".upload-zone")?.focus(); }}>Clear results</button>
+            </div>
+            <ScoreCard result={result} fileName={fileName} />
+          </>
         )}
       </main>
 

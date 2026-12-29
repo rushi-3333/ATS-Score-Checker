@@ -6,6 +6,7 @@ function UploadResume({ onUpload, loading }) {
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (file) {
       onUpload(file);
     }
@@ -15,7 +16,7 @@ function UploadResume({ onUpload, loading }) {
     e.preventDefault();
     if (loading) return;
     const file = e.dataTransfer.files?.[0];
-    if (file && file.type === "application/pdf") {
+    if (file) {
       onUpload(file);
     }
   };
@@ -27,6 +28,15 @@ function UploadResume({ onUpload, loading }) {
   return (
     <div
       className={`upload-zone ${loading ? "disabled" : ""}`}
+      tabIndex={loading ? -1 : 0}
+      role="button"
+      aria-disabled={loading}
+      onKeyDown={event => {
+        if (!loading && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          fileInputRef.current?.click();
+        }
+      }}
       onDrop={handleDrop}
       onDragOver={handleDragOver}
       onClick={() => !loading && fileInputRef.current?.click()}
@@ -49,7 +59,7 @@ function UploadResume({ onUpload, loading }) {
 
       <h3>Upload Your Resume</h3>
       <p>Drag & drop a PDF here, or click to browse</p>
-      <span className="upload-hint">PDF only · Max recommended 5 MB</span>
+      <span className="upload-hint">PDF only · Up to 4 MB</span>
     </div>
   );
 }
